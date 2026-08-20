@@ -1,7 +1,9 @@
-"""Portfolio construction produces targets; it never mutates signals or fills orders."""
+"""Portfolio construction produces targets or order intents, never fills."""
 
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
-from typing import List, Mapping, Protocol, Sequence
+from typing import List, Mapping, Protocol, Sequence, Tuple
 
 from .domain import (
     AccountState,
@@ -9,6 +11,7 @@ from .domain import (
     Security,
     Signal,
     TargetPosition,
+    Side,
 )
 from .signals import ranked
 
@@ -20,6 +23,34 @@ class PortfolioBuilder(Protocol):
         account: AccountState,
         market_snapshot: Mapping[str, ExecutionSnapshot],
     ) -> List[TargetPosition]: ...
+
+
+@dataclass(frozen=True)
+class RebalanceOrderIntent:
+    """A D-close portfolio decision; execution prices are deliberately absent."""
+
+    sid: str
+    side: Side
+    requested_quantity: int
+    reason: str
+    signal_rank: int
+
+
+@dataclass(frozen=True)
+class RebalancePlan:
+    sell_intents: Tuple[RebalanceOrderIntent, ...] = ()
+    buy_intents: Tuple[RebalanceOrderIntent, ...] = ()
+
+
+class RebalancePlanner(Protocol):
+    """Turn frozen D signals and existing positions into D+1 order intents."""
+
+    def build(
+        self,
+        signals: Sequence[Signal],
+        account: AccountState,
+        trade_date: date,
+    ) -> RebalancePlan: ...
 
 
 class TopKEqualWeightBuilder:

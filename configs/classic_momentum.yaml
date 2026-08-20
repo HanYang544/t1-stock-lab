@@ -8,8 +8,13 @@
   "benchmark_label": "中证500",
   "start_date": "2023-08-28",
   "end_date": "2026-07-17",
-  "lookback_sessions": 120,
-  "skip_recent_sessions": 20,
+  "strategy": {
+    "type": "cross_sectional_momentum",
+    "parameters": {
+      "lookback_sessions": 120,
+      "skip_recent_sessions": 20
+    }
+  },
   "rebalance_every_sessions": 20,
   "holding_sessions": 20,
   "initial_cash": "1000000.00",

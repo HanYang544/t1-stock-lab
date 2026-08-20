@@ -18,7 +18,7 @@ from .domain import (
     Signal,
 )
 from .execution import ExecutionResult, ExecutionSimulator
-from .portfolio import PortfolioBuilder
+from .portfolio import PortfolioBuilder, RebalanceOrderIntent, RebalancePlanner
 
 
 class CorporateActionHandler(Protocol):
@@ -51,6 +51,7 @@ class EventDrivenBacktester:
         corporate_actions: Optional[CorporateActionHandler] = None,
         probe_same_day_sell: bool = False,
         holding_sessions: int = 1,
+        rebalance_planner: Optional[RebalancePlanner] = None,
     ) -> None:
         if holding_sessions <= 0:
             raise ValueError("holding_sessions must be positive")
@@ -63,6 +64,7 @@ class EventDrivenBacktester:
         self.corporate_actions = corporate_actions or NoCorporateActions()
         self.probe_same_day_sell = probe_same_day_sell
         self.holding_sessions = holding_sessions
+        self.rebalance_planner = rebalance_planner
         self._order_ids = count(1)
         self.orders: List[Order] = []
         self.fills: List[Fill] = []
@@ -159,7 +161,11 @@ class EventDrivenBacktester:
             self._at(attempt_date, 10),
         )
         self._record_result(order, result, attempt_date)
-        if result.fill is not None and result.fill.side is Side.BUY:
+        if (
+            result.fill is not None
+            and result.fill.side is Side.BUY
+            and self.rebalance_planner is None
+        ):
             scheduled = self._scheduled_exit(attempt_date)
             lot_id = "lot-{}".format(result.fill.fill_id)
             self.lot_schedule[lot_id] = scheduled
@@ -236,6 +242,37 @@ class EventDrivenBacktester:
                 bought.append(target.sid)
         return bought
 
+    def _process_rebalance_intents(
+        self,
+        trade_date: date,
+        signals: Sequence[Signal],
+        snapshots: Mapping[str, ExecutionSnapshot],
+    ) -> List[str]:
+        if self.rebalance_planner is None:
+            return []
+        plan = self.rebalance_planner.build(signals, self.account, trade_date)
+        signal_date = signals[0].signal_date.isoformat()
+        bought: List[str] = []
+        intents: Sequence[RebalanceOrderIntent] = (
+            tuple(plan.sell_intents) + tuple(plan.buy_intents)
+        )
+        for intent in intents:
+            if intent.requested_quantity <= 0:
+                continue
+            order = self._new_order(
+                trade_date,
+                intent.sid,
+                intent.side,
+                intent.requested_quantity,
+                intent.reason,
+                signal_date=signal_date,
+                original_sid=intent.sid,
+            )
+            result = self._execute_order(order, snapshots[intent.sid], trade_date)
+            if result.fill is not None and result.fill.side is Side.BUY:
+                bought.append(intent.sid)
+        return bought
+
     def _probe_t1_lock(
         self,
         trade_date: date,
@@ -309,10 +346,16 @@ class EventDrivenBacktester:
             self.corporate_actions.apply(trade_date, self.account)
             snapshots = snapshots_by_date[trade_date]
             self._process_pending_sells(trade_date, snapshots)
-            self._create_scheduled_exits(trade_date, snapshots)
+            if self.rebalance_planner is None:
+                self._create_scheduled_exits(trade_date, snapshots)
             signals = signals_by_order_date.get(trade_date, ())
             if signals:
-                bought = self._process_buys(trade_date, signals, snapshots)
+                if self.rebalance_planner is None:
+                    bought = self._process_buys(trade_date, signals, snapshots)
+                else:
+                    bought = self._process_rebalance_intents(
+                        trade_date, signals, snapshots
+                    )
                 self._probe_t1_lock(trade_date, bought, snapshots)
             self._close_day(trade_date, snapshots)
         return BacktestResult(self.account, self._tables(signals_by_order_date), SCHEMAS)

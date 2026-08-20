@@ -41,6 +41,12 @@ class QlibAdapterTest(unittest.TestCase):
         self.assertEqual(raw.quantize(Decimal("0.0001")), Decimal("7.4214"))
         self.assertIsNone(restore_raw_price(Decimal("2.36"), Decimal("0")))
 
+    def test_provider_contract_includes_high_and_low_for_pv5(self) -> None:
+        from t1lab.qlib_adapter import QlibDailyAdapter
+
+        self.assertIn("$high", QlibDailyAdapter.FIELDS)
+        self.assertIn("$low", QlibDailyAdapter.FIELDS)
+
     def test_available_at_policy_is_enforced(self) -> None:
         record = self._record(date(2026, 8, 14))
         with self.assertRaises(FutureDataError):

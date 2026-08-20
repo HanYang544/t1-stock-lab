@@ -8,6 +8,7 @@
 - `FeatureDefinition`：`name, version, required_fields, lookback_sessions, frequency, category, description`。
 - `Signal`：`signal_date, decision_time, sid, raw_score, normalized_score, rank, model_name, model_version, feature_set_version`，不可变。
 - `TargetPosition`：`sid, target_weight, target_value, signal_rank, reason, requested_quantity, original_sid`。
+- `RebalanceOrderIntent`：`sid, side, requested_quantity, reason, signal_rank`。它是D日组合决定，不含D+1价格或可交易性。
 - `Order`：`order_id, trade_date, sid, side, requested_quantity, remaining_quantity, status, reason, created_at`。状态包括 CREATED/SUBMITTED/PARTIALLY_FILLED/FILLED/REJECTED/CANCELLED/EXPIRED。
 - `Fill`：`fill_id, order_id, sid, side, fill_time, quantity, price, commission, tax, slippage`。
 - `PositionLot`：`lot_id, sid, buy_date, sellable_from, initial_quantity, remaining_quantity, cost_price`。
@@ -20,7 +21,7 @@
 
 ### `run_manifest.json`
 
-`run_id, created_at, project_version, git_commit, git_dirty, config_path, config_hash, data_version, feature_set_version, model_version, portfolio_version, execution_version, initial_cash, start_date, end_date`。Qlib 策略另含 `strategy_name, lookback_sessions, skip_recent_sessions, rebalance_every_sessions, holding_sessions, benchmark_sid, visualization_files`。`config_hash` 是配置原始字节 SHA-256。
+`run_id, created_at, project_version, git_commit, git_dirty, config_path, config_hash, data_version, feature_set_version, model_version, portfolio_version, execution_version, initial_cash, start_date, end_date`。Qlib 策略另含 `strategy_id, strategy_name, strategy_parameters, strategy_metadata, lookback_sessions, skip_recent_sessions, rebalance_every_sessions, holding_sessions, benchmark_sid, visualization_files`。`strategy_id` 是注册表规范ID；`strategy_parameters` 是原始策略输入；`strategy_metadata` 是策略实际采用并回报的审计参数。`config_hash` 是配置原始字节 SHA-256。
 
 ### `signals.csv`
 
@@ -52,7 +53,7 @@
 
 ### `pit_records.csv`（Qlib 回测）
 
-`feature_date, available_at, sid, adjusted_open, adjusted_close, factor, raw_open, raw_close, volume_lots, amount, source, version`。`raw_open/raw_close = adjusted_price / factor`；空字段不得前向或后向填充进信号。
+`feature_date, available_at, sid, adjusted_open, adjusted_high, adjusted_low, adjusted_close, factor, raw_open, raw_high, raw_low, raw_close, volume_lots, amount, source, version`。`raw_* = adjusted_* / factor`；空字段不得前向或后向填充进信号。
 
 ### `universe_membership.csv`（Qlib 回测）
 
@@ -77,3 +78,19 @@
 ### `cumulative_returns.svg`（Qlib 回测）
 
 无第三方绘图库依赖的独立 SVG。横轴为交易日期，纵轴为相对初始资产的累计收益率；同时绘制策略、中证 500 和 0% 参考线，并标注两条曲线的最终累计收益。该图完全由 `daily_nav.csv` 与 `benchmark.csv` 生成，不参与交易决策。
+
+### `factor_scores.csv`（PV5）
+
+`feature_date, order_date, sid, beta, adv20, liquidity_percentile, momentum, participation, reversal, low_risk, quality, base_score, divergence_penalty, final_score, rank, valid_factor_count, negative_volume_shock, regime_g, weight_m, weight_f, weight_r, weight_l, weight_q`。全部字段在D日15:30固化；`order_date` 只是D+1计划执行键。
+
+### `selection_events.csv`（调仓规划策略）
+
+`signal_date, order_date, sid, action, rank, reason, current_weight, target_weight, requested_quantity, correlation_limit`。记录新增选择、相关性阈值放宽和最终买卖意图；执行结果仍以 `orders.csv/fills.csv/rejections.csv` 为准。
+
+### `factor_evaluation.csv`（PV5）
+
+`feature_date, horizon_sessions, factor, observation_count, rank_ic, top_minus_bottom`。标签为D+1开盘至D+5/D+10/D+20开盘的个股对中证500 beta 残差收益，只在信号与交易完成后的评估路径构造；不会写回 `factor_scores.csv`、排名或订单。
+
+### 策略比较产物
+
+`performance_comparison.csv` 逐策略并列主要绩效字段；`daily_comparison.csv` 对齐两个回测的每日资产、累计收益和累计收益差；`cumulative_returns_comparison.svg` 绘制两策略同区间累计收益。比较层只读取已完成产物，不参与回测。

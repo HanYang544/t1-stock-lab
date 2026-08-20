@@ -31,6 +31,8 @@ class ResearchPriceRecord:
     available_at: datetime
     source: str
     version: str
+    adjusted_high: Optional[Decimal] = None
+    adjusted_low: Optional[Decimal] = None
 
     @property
     def raw_open(self) -> Optional[Decimal]:
@@ -39,6 +41,14 @@ class ResearchPriceRecord:
     @property
     def raw_close(self) -> Optional[Decimal]:
         return restore_raw_price(self.adjusted_close, self.factor)
+
+    @property
+    def raw_high(self) -> Optional[Decimal]:
+        return restore_raw_price(self.adjusted_high, self.factor)
+
+    @property
+    def raw_low(self) -> Optional[Decimal]:
+        return restore_raw_price(self.adjusted_low, self.factor)
 
 
 def decimal_or_none(value: Any) -> Optional[Decimal]:
@@ -150,7 +160,7 @@ def execution_snapshot_from_record(
 class QlibDailyAdapter:
     """Read historical members and daily fields from an initialized Qlib provider."""
 
-    FIELDS = ("$open", "$close", "$volume", "$amount", "$factor")
+    FIELDS = ("$open", "$high", "$low", "$close", "$volume", "$amount", "$factor")
 
     def __init__(
         self,
@@ -250,6 +260,8 @@ class QlibDailyAdapter:
                 sid=sid,
                 feature_date=feature_date,
                 adjusted_open=decimal_or_none(row["$open"]),
+                adjusted_high=decimal_or_none(row["$high"]),
+                adjusted_low=decimal_or_none(row["$low"]),
                 adjusted_close=decimal_or_none(row["$close"]),
                 volume_lots=decimal_or_none(row["$volume"]),
                 amount=decimal_or_none(row["$amount"]),

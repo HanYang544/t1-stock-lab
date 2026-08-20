@@ -5,6 +5,15 @@ import tempfile
 import unittest
 
 from t1lab.real_backtest import run_qlib_backtest
+from t1lab.strategies import (
+    CrossSectionalMomentumStrategy,
+    build_builtin_registry,
+)
+
+
+class _InjectedMomentumStrategy(CrossSectionalMomentumStrategy):
+    strategy_id = "injected_momentum"
+    display_name = "注入式动量测试"
 
 
 class QlibBacktestEndToEndTest(unittest.TestCase):
@@ -20,6 +29,13 @@ class QlibBacktestEndToEndTest(unittest.TestCase):
                 Path(value),
             )
             self.assertEqual(manifest["run_type"], "qlib-csi500-daily")
+            self.assertEqual(
+                manifest["strategy_id"], "cross_sectional_momentum"
+            )
+            self.assertEqual(
+                manifest["strategy_parameters"],
+                {"lookback_sessions": 5, "skip_recent_sessions": 0},
+            )
             self.assertEqual(manifest["holding_sessions"], 1)
             self.assertEqual(manifest["rebalance_every_sessions"], 1)
             self.assertEqual(manifest["signal_count"], 9996)
@@ -55,3 +71,28 @@ class QlibBacktestEndToEndTest(unittest.TestCase):
             self.assertIn("累计收益曲线", chart)
             self.assertIn('class="strategy"', chart)
             self.assertIn('class="benchmark"', chart)
+
+    def test_registered_strategy_can_be_injected_without_engine_changes(self) -> None:
+        value = os.environ.get("T1LAB_QLIB_PROVIDER")
+        if not value:
+            self.skipTest("T1LAB_QLIB_PROVIDER is not configured")
+        registry = build_builtin_registry()
+        registry.register(_InjectedMomentumStrategy)
+        project_root = Path(__file__).resolve().parents[2]
+
+        with tempfile.TemporaryDirectory() as temporary:
+            result, manifest = run_qlib_backtest(
+                project_root / "configs/qlib_csi500.yaml",
+                Path(temporary),
+                Path(value),
+                strategy_override="injected_momentum",
+                strategy_registry=registry,
+            )
+
+        self.assertEqual(manifest["strategy_id"], "injected_momentum")
+        self.assertEqual(manifest["run_type"], "qlib-csi500-strategy")
+        self.assertEqual(manifest["fill_count"], 388)
+        self.assertEqual(
+            result.account.total_asset,
+            Decimal("877701.1319308934532731935991"),
+        )

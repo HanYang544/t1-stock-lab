@@ -4,7 +4,13 @@
   "market": "csi500",
   "start_date": "2026-07-20",
   "end_date": "2026-08-14",
-  "lookback_sessions": 5,
+  "strategy": {
+    "type": "cross_sectional_momentum",
+    "parameters": {
+      "lookback_sessions": 5,
+      "skip_recent_sessions": 0
+    }
+  },
   "initial_cash": "1000000.00",
   "cash_reserve_ratio": "0.10",
   "top_k": 10,

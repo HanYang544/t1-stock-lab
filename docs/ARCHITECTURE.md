@@ -28,9 +28,15 @@
 
 `Signal` 是 frozen dataclass，明确 `signal_date`、`decision_time`、模型和特征版本。信号层不读取 D+1 行情，不决定成交。
 
+### 策略层
+
+`strategies/base.py` 定义 `SelectionStrategy`、`StrategyContext` 和 `StrategyResult`；`strategies/registry.py` 只允许显式注册的稳定策略ID。策略通过 `PointInTimeResearchView` 读取研究记录，每次读取都必须携带 `decision_time` 并执行 `available_at <= decision_time`，上下文不暴露执行快照、账户、订单或成交。
+
+策略输出仍要经过运行器的统一契约校验：`signal_date` 必须是 `order_date` 的上一交易日、`decision_time` 必须有时区并落在信号日、同批证券和从1开始的排名不得重复。当前 `strategies/momentum.py` 是独立的截面动量实现，`strategies/pv5.py` 实现纯量价五因子和只消费冻结D日数据的调仓规划器。
+
 ### 组合层
 
-`TopKEqualWeightBuilder` 只生成 `TargetPosition`。它使用冻结排名；原 Top-K 不可买时仍生成失败尝试，并只按下一冻结排名递补，记录 `original_sid` 和依据。组合层不产生 `Fill` 或直接扣款。
+`TopKEqualWeightBuilder` 为简单策略生成 `TargetPosition`。`RebalancePlanner` 为缓冲型策略生成分方向 `RebalanceOrderIntent`。两者都不能生成 `Fill`、直接扣款或读取D+1执行快照；后者只能使用冻结信号和开盘前账户状态。
 
 ### 执行层
 
@@ -42,7 +48,9 @@
 
 ### 回测层
 
-`EventDrivenBacktester` 固定执行公司行为空接口、pending 卖出、计划退出、上一交易日信号买入、估值、对账和记录。批次是否可卖由日期派生，不能通过事件重排解锁。`holding_sessions` 只决定计划退出日，不改变下一交易日才可卖的 `sellable_from`；计划日与解锁日分别保存。
+`EventDrivenBacktester` 固定执行公司行为空接口、pending 卖出、计划退出/本期调仓意图、上一交易日信号买入、估值、对账和记录。简单策略走固定持有期；规划器策略在调仓日先卖后买。批次是否可卖由日期派生，不能通过事件重排解锁。`holding_sessions` 只对固定持有期模式生效，不改变下一交易日才可卖的 `sellable_from`。
+
+`qlib_runner.py` 是外层应用编排器：解析策略选择、准备PIT研究数据、调用策略、装配组合/执行/账户、运行通用引擎并生成评估产物。`real_backtest.py` 仅保留旧导入路径的兼容门面，不再包含策略算法。
 
 ### 评估层
 
@@ -54,4 +62,4 @@
 
 ## 依赖方向
 
-`domain/calendar/pit` 是底层；`features/universe/signals` 依赖领域对象；`portfolio` 依赖信号与账户只读状态；`execution` 依赖账户账本；`backtest` 负责编排；`demo/artifacts/CLI` 位于最外层。领域层不导入回测或 CLI，避免循环依赖。
+`domain/calendar/pit` 是底层；`features/universe/strategies/signals` 依赖领域对象；`portfolio` 依赖信号与账户只读状态；`execution` 依赖账户账本；`backtest` 消费冻结信号并编排交易事件；`qlib_runner/demo/artifacts/CLI` 位于最外层。领域层和引擎层不导入具体策略或 CLI，避免循环依赖。
