@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "t1-stock-lab"
+version = "0.2.0"
+description = "Strict T+1 daily A-share selection and backtesting infrastructure"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+dependencies = []
+
+[project.optional-dependencies]
+data = ["polars", "pyarrow", "duckdb"]
+qlib = ["pyqlib>=0.9.7", "pandas>=1.5"]
+model = ["numpy", "scipy", "scikit-learn", "lightgbm"]
+dev = ["pytest", "pytest-cov", "ruff", "mypy"]
+
+[project.scripts]
+t1lab = "t1lab.__main__:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.mypy]
+python_version = "3.9"
+packages = ["t1lab"]
+strict = true

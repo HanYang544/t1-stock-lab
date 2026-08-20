@@ -1,0 +1,23 @@
+{
+  "timezone": "Asia/Shanghai",
+  "provider_uri": "data/qlib_cn_public",
+  "market": "csi500",
+  "start_date": "2026-07-20",
+  "end_date": "2026-08-14",
+  "lookback_sessions": 5,
+  "initial_cash": "1000000.00",
+  "cash_reserve_ratio": "0.10",
+  "top_k": 10,
+  "single_stock_weight_cap": "0.10",
+  "commission_rate": "0.0003",
+  "minimum_commission": "5.00",
+  "sell_tax_rate": "0.0005",
+  "slippage_bps": "5",
+  "participation_rate": "0.05",
+  "volume_share_multiplier": 100,
+  "data_version": "investment-data-2026-08-18",
+  "feature_set_version": "qlib-adjusted-close-pit-v1",
+  "model_version": "rule-momentum-v1",
+  "portfolio_version": "topk-equal-daily-v2",
+  "execution_version": "qlib-open-conservative-tax2023-v2"
+}
