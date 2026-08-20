@@ -20,7 +20,7 @@
 
 ### `run_manifest.json`
 
-`run_id, created_at, project_version, git_commit, git_dirty, config_path, config_hash, data_version, feature_set_version, model_version, portfolio_version, execution_version, initial_cash, start_date, end_date`。`config_hash` 是配置原始字节 SHA-256。
+`run_id, created_at, project_version, git_commit, git_dirty, config_path, config_hash, data_version, feature_set_version, model_version, portfolio_version, execution_version, initial_cash, start_date, end_date`。Qlib 策略另含 `strategy_name, lookback_sessions, skip_recent_sessions, rebalance_every_sessions, holding_sessions, benchmark_sid, visualization_files`。`config_hash` 是配置原始字节 SHA-256。
 
 ### `signals.csv`
 
@@ -68,4 +68,12 @@
 
 ### `performance.csv`（Qlib 回测）
 
-`initial_asset, final_asset, total_return, annualized_return, annualized_volatility, sharpe_zero_rate, max_drawdown, trading_sessions, fill_count, gross_traded_value, commission, tax, slippage`。年化采用 252 个交易日和零无风险利率；短区间不得据此做投资结论。
+`initial_asset, final_asset, total_return, annualized_return, annualized_volatility, sharpe_zero_rate, max_drawdown, trading_sessions, fill_count, gross_traded_value, commission, tax, slippage, benchmark_total_return, benchmark_annualized_return, excess_total_return, relative_total_return`。年化采用 252 个交易日和零无风险利率；`excess_total_return` 是策略与基准总收益的算术差，`relative_total_return=(1+策略收益)/(1+基准收益)-1`。
+
+### `benchmark.csv`（Qlib 回测）
+
+`position_date, sid, adjusted_close, benchmark_nav, daily_return`。默认 `sid=SH000905`；基准以回测首日前一交易日复权收盘归一到初始资产，使首日收益与策略 NAV 的计时区间一致。
+
+### `cumulative_returns.svg`（Qlib 回测）
+
+无第三方绘图库依赖的独立 SVG。横轴为交易日期，纵轴为相对初始资产的累计收益率；同时绘制策略、中证 500 和 0% 参考线，并标注两条曲线的最终累计收益。该图完全由 `daily_nav.csv` 与 `benchmark.csv` 生成，不参与交易决策。

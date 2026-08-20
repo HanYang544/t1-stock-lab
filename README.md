@@ -6,6 +6,8 @@
 
 已经实现：timezone-aware 时间、PIT 可用性守卫、交易日历、因果日频示例特征、研究/信号/可交易股票池边界、不可变信号、Top-K 等权与按冻结排名递补、订单/成交、可配置费用和滑点、持仓批次、严格 T+1 账户、pending 卖单、事件循环、CSV 产物、manifest、合成演示、Qlib 历史中证 500 适配器、因果动量基线和自动化测试。
 
+`0.3.0` 增加按交易日持有、定期调仓、跳过近期收益窗口以及中证 500 基准输出，可运行经典 6–1 月截面动量策略。它是研究基线，不代表有效投资建议。
+
 没有实现：可信的历史涨跌停/停牌原因、原始成分公告时点、财务 PIT 数据、公司行为现金流、生产数据库、机器学习模型、优化器、5 分钟成交、真实券商、实时或分布式系统。公开数据回测结果不构成投资建议。
 
 ## 时间语义
@@ -114,5 +116,18 @@ PYTHONPATH=src python3 -m t1lab qlib-backtest \
 - `execution_snapshots.csv`：当日明确可交易性、参考价和最大成交量；
 - `data_quality.csv`：未能补齐或只能假设的字段；
 - `performance.csv`：收益、回撤、波动、费用和成交额摘要。
+- `cumulative_returns.svg`：策略与中证 500 的累计收益曲线，可直接用浏览器或 IDE 打开。
 
 涨跌停状态没有可靠字段，因此当前版本明确标记 `price_limit_model=unavailable-not-inferred`，不会从单根日线猜测真实封板成交。该限制使结果只能作为研究基础设施验证，不能作为生产级回测。
+
+## 经典 6–1 月动量示例
+
+`configs/classic_momentum.yaml` 在每个 D 日只使用约 D-120 至 D-20 的复权收盘收益，对当时有效的中证 500 成分进行排名；每 20 个交易日选择 Top 20，D+1 开盘等权买入并持有 20 个交易日。卖出仍需满足严格 T+1，受限订单继续 pending。
+
+```bash
+PYTHONPATH=src python3 -m t1lab qlib-backtest \
+  --config configs/classic_momentum.yaml \
+  --output outputs/classic-momentum
+```
+
+除其他审计产物外，`benchmark.csv` 保存 `SH000905` 的同期复权收盘基准净值；`performance.csv` 同时给出策略、基准、算术超额和相对收益；`cumulative_returns.svg` 给出可缩放的累计收益曲线。默认区间为 2023-08-28 至 2026-07-17，以匹配配置中的 `0.05%` 卖出印花税生效区间，而不是按回测收益选择起点。

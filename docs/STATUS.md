@@ -1,6 +1,6 @@
 # 当前状态
 
-更新日期：2026-08-19
+更新日期：2026-08-20
 
 ## 已完成
 
@@ -15,6 +15,10 @@
 - 跨日 overdue 批次恢复，避免 pending 覆盖后遗漏退出需求
 - 真实数据 PIT、历史成分、执行快照、信号、订单、成交、批次、NAV、质量和绩效产物
 - 收益、回撤、波动、零利率 Sharpe、成交额和费用摘要
+- 可配置的交易日持有期；计划退出日与 T+1 `sellable_from` 分离
+- 可配置的动量跳过窗口和调仓间隔，经典 6–1 月截面动量配置
+- `SH000905` 同期基准净值、基准收益、算术超额和相对收益
+- 每次 Qlib 回测自动生成策略与基准的 `cumulative_returns.svg` 累计收益曲线
 
 ## 验证结果
 
@@ -29,6 +33,10 @@
 - `python3 -m pytest -q`：未执行测试，环境缺少 pytest（`No module named pytest`）。同一套测试已由 unittest 全量执行。
 - `ruff check .`：未运行，环境中无 `ruff` 命令。
 - `mypy src`：未运行，环境中无 `mypy` 命令。
+- `T1LAB_QLIB_PROVIDER=/home/yanghan/t1-stock-lab/data/qlib_cn_public PYTHONPATH=src /home/yanghan/AlphaCFG/.venv/bin/python -m unittest discover -s tests -v`：经典策略与累计收益图扩展后通过 23 个测试，0 跳过。
+- `PYTHONPATH=src /home/yanghan/AlphaCFG/.venv/bin/python -m t1lab qlib-backtest --config configs/classic_momentum.yaml --provider-uri /home/yanghan/t1-stock-lab/data/qlib_cn_public --output outputs/classic-momentum`：通过，覆盖 2023-08-28 至 2026-07-17 共 698 个交易日。
+- 经典 6–1 月动量：初始资产 `1000000.00`，最终资产 `936735.9298389119417849711760`，总收益 `-6.3264%`，年化 `-2.3319%`，最大回撤 `-27.2792%`，零利率 Sharpe `0.0625`。
+- 同期 `SH000905` 基准总收益 `+34.6260%`；策略算术超额 `-40.9524%`、相对收益 `-30.4194%`。共 1,372 笔成交，佣金、税费和滑点合计约 `56087.10`。结果不支持该参数下策略具有超额收益。
 
 ## 尚未完成
 
@@ -43,6 +51,7 @@
 - `volume_share_multiplier=100` 和参与率是可配置口径，仍需用供应商字段定义复核。
 - 费用配置是固定演示版本，不代表任意历史日期的真实规则。
 - 公司行为当前为空实现；没有复权、分红、拆并股或退市现金处理。
+- 经典策略用复权价计算信号、原始价成交和估值；由于公司行为现金流仍为空实现，跨除权除息日的持有期收益可能有偏差。
 - 绩效已有基础指标，但没有官方中证 500 基准收益和风险归因。
 - 20 日真实回测仅用于系统回归；年化收益、波动和 Sharpe 没有策略解释力。
 

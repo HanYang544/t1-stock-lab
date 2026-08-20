@@ -14,6 +14,7 @@ from .execution import ConfigurableFeeModel, ExecutionSimulator
 from .evaluation import PERFORMANCE_SCHEMA, performance_summary
 from .pit import assert_available
 from .portfolio import TopKEqualWeightBuilder
+from .reporting import write_cumulative_returns_svg
 from .qlib_adapter import (
     QlibDailyAdapter,
     ResearchPriceRecord,
@@ -31,6 +32,9 @@ SNAPSHOT_SCHEMA = [
     "maximum_fill_quantity", "reject_reason", "is_suspended",
 ]
 MEMBERSHIP_SCHEMA = ["signal_date", "available_at", "sid", "source", "version"]
+BENCHMARK_SCHEMA = [
+    "position_date", "sid", "adjusted_close", "benchmark_nav", "daily_return",
+]
 
 
 def build_momentum_signals(
@@ -40,28 +44,42 @@ def build_momentum_signals(
     records: Mapping[Tuple[str, date], ResearchPriceRecord],
     lookback_sessions: int,
     timezone_name: str,
+    skip_recent_sessions: int = 0,
+    rebalance_every_sessions: int = 1,
+    model_version: str = "rule-momentum-v1",
+    feature_set_version: str = "qlib-adjusted-close-pit-v1",
 ) -> Dict[date, List[Signal]]:
     """Freeze each D close momentum ranking for use on the next session."""
     if lookback_sessions <= 0:
         raise ValueError("lookback_sessions must be positive")
+    if skip_recent_sessions < 0 or skip_recent_sessions >= lookback_sessions:
+        raise ValueError(
+            "skip_recent_sessions must be non-negative and less than lookback_sessions"
+        )
+    if rebalance_every_sessions <= 0:
+        raise ValueError("rebalance_every_sessions must be positive")
     timezone = ZoneInfo(timezone_name)
     session_index = {value: index for index, value in enumerate(all_sessions)}
     result: Dict[date, List[Signal]] = {}
-    for order_date in run_sessions:
+    for run_index, order_date in enumerate(run_sessions):
+        if run_index % rebalance_every_sessions != 0:
+            continue
         order_index = session_index[order_date]
         if order_index == 0:
             continue
         signal_date = all_sessions[order_index - 1]
+        current_index = order_index - 1 - skip_recent_sessions
         lookback_index = order_index - 1 - lookback_sessions
         if lookback_index < 0:
             continue
+        current_date = all_sessions[current_index]
         comparison_date = all_sessions[lookback_index]
         decision_time = datetime.combine(
             signal_date, time(15, 30), tzinfo=timezone
         )
         scores: List[Tuple[str, Decimal]] = []
         for sid in members_by_date[signal_date]:
-            current = records.get((sid, signal_date))
+            current = records.get((sid, current_date))
             previous = records.get((sid, comparison_date))
             if current is None or previous is None:
                 continue
@@ -85,13 +103,48 @@ def build_momentum_signals(
                 raw_score=score,
                 normalized_score=(count - Decimal(rank) + Decimal("1")) / count,
                 rank=rank,
-                model_name="causal_momentum_{}".format(lookback_sessions),
-                model_version="rule-momentum-v1",
-                feature_set_version="qlib-adjusted-close-pit-v1",
+                model_name="causal_momentum_{}_skip_{}".format(
+                    lookback_sessions, skip_recent_sessions
+                ),
+                model_version=model_version,
+                feature_set_version=feature_set_version,
             )
             for rank, (sid, score) in enumerate(scores, start=1)
         ]
     return result
+
+
+def build_benchmark_nav(
+    run_sessions: Sequence[date],
+    benchmark_sid: str,
+    records: Mapping[Tuple[str, date], ResearchPriceRecord],
+    initial_cash: Decimal,
+    base_date: date,
+) -> List[Dict[str, Any]]:
+    """Create a close-to-close buy-and-hold benchmark aligned to strategy dates."""
+    base = records.get((benchmark_sid, base_date))
+    if base is None or base.adjusted_close is None or base.adjusted_close <= 0:
+        raise ValueError("benchmark lacks a valid adjusted close on {}".format(base_date))
+    previous_close = base.adjusted_close
+    rows: List[Dict[str, Any]] = []
+    for position_date in run_sessions:
+        record = records.get((benchmark_sid, position_date))
+        if record is None or record.adjusted_close is None or record.adjusted_close <= 0:
+            raise ValueError(
+                "benchmark lacks a valid adjusted close on {}".format(position_date)
+            )
+        close = record.adjusted_close
+        rows.append(
+            {
+                "position_date": position_date.isoformat(),
+                "sid": benchmark_sid,
+                "adjusted_close": str(close),
+                "benchmark_nav": str(initial_cash * close / base.adjusted_close),
+                "daily_return": str(close / previous_close - Decimal("1")),
+            }
+        )
+        previous_close = close
+    return rows
 
 
 def _resolve_provider(
@@ -114,6 +167,10 @@ def run_qlib_backtest(
     start = date.fromisoformat(str(config["start_date"]))
     end = date.fromisoformat(str(config["end_date"]))
     lookback = int(config["lookback_sessions"])
+    skip_recent = int(config.get("skip_recent_sessions", 0))
+    rebalance_every = int(config.get("rebalance_every_sessions", 1))
+    holding_sessions = int(config.get("holding_sessions", 1))
+    benchmark_sid = str(config.get("benchmark_sid", "SH000905")).upper()
     timezone_name = str(config["timezone"])
     adapter = QlibDailyAdapter(
         provider_uri,
@@ -123,7 +180,7 @@ def run_qlib_backtest(
     )
 
     retrieval_start = start - timedelta(days=lookback * 4 + 20)
-    retrieval_end = end + timedelta(days=20)
+    retrieval_end = end + timedelta(days=max(20, holding_sessions * 3 + 20))
     all_sessions = adapter.calendar(retrieval_start, retrieval_end)
     run_sessions = [value for value in all_sessions if start <= value <= end]
     if not run_sessions:
@@ -133,7 +190,10 @@ def run_qlib_backtest(
         raise ValueError("provider needs at least one session after end_date for T+1 lots")
 
     session_index = {value: index for index, value in enumerate(all_sessions)}
-    signal_dates = [all_sessions[session_index[value] - 1] for value in run_sessions]
+    rebalance_order_dates = list(run_sessions[::rebalance_every])
+    signal_dates = [
+        all_sessions[session_index[value] - 1] for value in rebalance_order_dates
+    ]
     members_by_date = {value: adapter.members(value) for value in signal_dates}
     all_sids = sorted({sid for values in members_by_date.values() for sid in values})
     records = adapter.load_records(
@@ -149,6 +209,10 @@ def run_qlib_backtest(
         records,
         lookback,
         timezone_name,
+        skip_recent_sessions=skip_recent,
+        rebalance_every_sessions=rebalance_every,
+        model_version=str(config["model_version"]),
+        feature_set_version=str(config["feature_set_version"]),
     )
     snapshots, quality = build_execution_snapshots(
         run_sessions,
@@ -167,9 +231,10 @@ def run_qlib_backtest(
                     "feature_date": signal_date.isoformat(),
                     "sid": "",
                     "severity": "WARNING",
-                    "detail": "{} members lacked a causal {}-session price window".format(
-                        excluded, lookback
-                    ),
+                    "detail": (
+                        "{} members lacked a causal {}-session price window "
+                        "with {} skipped sessions"
+                    ).format(excluded, lookback, skip_recent),
                 }
             )
     quality.extend(
@@ -222,6 +287,7 @@ def run_qlib_backtest(
         execution,
         account,
         timezone_name=timezone_name,
+        holding_sessions=holding_sessions,
     )
     result = backtester.run(run_sessions, signals_by_order_date, snapshots)
     result.tables["data_quality.csv"] = quality
@@ -276,11 +342,25 @@ def run_qlib_backtest(
         for sid in members
     ]
     result.schemas["universe_membership.csv"] = MEMBERSHIP_SCHEMA
+    benchmark_base_date = all_sessions[session_index[run_sessions[0]] - 1]
+    benchmark_records = adapter.load_records(
+        [benchmark_sid], benchmark_base_date, run_sessions[-1]
+    )
+    benchmark_nav = build_benchmark_nav(
+        run_sessions,
+        benchmark_sid,
+        benchmark_records,
+        Decimal(str(config["initial_cash"])),
+        benchmark_base_date,
+    )
+    result.tables["benchmark.csv"] = benchmark_nav
+    result.schemas["benchmark.csv"] = BENCHMARK_SCHEMA
     result.tables["performance.csv"] = [
         performance_summary(
             Decimal(str(config["initial_cash"])),
             result.tables["daily_nav.csv"],
             result.tables["fills.csv"],
+            benchmark_nav,
         )
     ]
     result.schemas["performance.csv"] = PERFORMANCE_SCHEMA
@@ -295,10 +375,19 @@ def run_qlib_backtest(
     )
     manifest.update(
         {
-            "run_type": "qlib-csi500-daily",
+            "run_type": (
+                "qlib-csi500-daily"
+                if rebalance_every == 1 and holding_sessions == 1 and skip_recent == 0
+                else "qlib-csi500-classic-momentum"
+            ),
+            "strategy_name": str(config.get("strategy_name", "cross_sectional_momentum")),
             "provider_uri": str(provider_uri),
             "market": config["market"],
             "lookback_sessions": lookback,
+            "skip_recent_sessions": skip_recent,
+            "rebalance_every_sessions": rebalance_every,
+            "holding_sessions": holding_sessions,
+            "benchmark_sid": benchmark_sid,
             "availability_policy": "feature_date 15:30 Asia/Shanghai",
             "price_limit_model": "unavailable-not-inferred",
             "volume_share_multiplier": config["volume_share_multiplier"],
@@ -307,7 +396,16 @@ def run_qlib_backtest(
             "order_count": len(result.tables["orders.csv"]),
             "fill_count": len(result.tables["fills.csv"]),
             "quality_issue_count": len(quality),
+            "visualization_files": ["cumulative_returns.svg"],
         }
     )
     write_artifacts(output_dir, manifest, result.tables, result.schemas)
+    write_cumulative_returns_svg(
+        output_dir / "cumulative_returns.svg",
+        result.tables["daily_nav.csv"],
+        benchmark_nav,
+        Decimal(str(config["initial_cash"])),
+        str(config.get("strategy_label", "策略")),
+        str(config.get("benchmark_label", "中证500")),
+    )
     return result, manifest

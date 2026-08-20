@@ -20,6 +20,8 @@ class QlibBacktestEndToEndTest(unittest.TestCase):
                 Path(value),
             )
             self.assertEqual(manifest["run_type"], "qlib-csi500-daily")
+            self.assertEqual(manifest["holding_sessions"], 1)
+            self.assertEqual(manifest["rebalance_every_sessions"], 1)
             self.assertEqual(manifest["signal_count"], 9996)
             self.assertEqual(manifest["order_count"], 389)
             self.assertEqual(manifest["fill_count"], 388)
@@ -43,5 +45,13 @@ class QlibBacktestEndToEndTest(unittest.TestCase):
                 "position_lots.csv", "daily_positions.csv", "daily_nav.csv",
                 "rejections.csv", "pit_records.csv", "universe_membership.csv",
                 "execution_snapshots.csv", "data_quality.csv", "performance.csv",
+                "benchmark.csv",
+                "cumulative_returns.svg",
             }
             self.assertTrue(expected.issubset({path.name for path in Path(temporary).iterdir()}))
+            chart = (Path(temporary) / "cumulative_returns.svg").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("累计收益曲线", chart)
+            self.assertIn('class="strategy"', chart)
+            self.assertIn('class="benchmark"', chart)

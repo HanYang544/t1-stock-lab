@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "t1-stock-lab"
-version = "0.2.0"
+version = "0.3.0"
 description = "Strict T+1 daily A-share selection and backtesting infrastructure"
 readme = "README.md"
 requires-python = ">=3.9"
