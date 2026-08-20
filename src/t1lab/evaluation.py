@@ -9,6 +9,8 @@ PERFORMANCE_SCHEMA = [
     "initial_asset", "final_asset", "total_return", "annualized_return",
     "annualized_volatility", "sharpe_zero_rate", "max_drawdown", "trading_sessions",
     "fill_count", "gross_traded_value", "commission", "tax", "slippage",
+    "benchmark_total_return", "benchmark_annualized_return", "excess_total_return",
+    "relative_total_return",
 ]
 
 
@@ -16,6 +18,7 @@ def performance_summary(
     initial_asset: Decimal,
     daily_nav: Sequence[Mapping[str, Any]],
     fills: Sequence[Mapping[str, Any]],
+    benchmark_nav: Sequence[Mapping[str, Any]] = (),
 ) -> Dict[str, Any]:
     if not daily_nav:
         raise ValueError("daily_nav cannot be empty")
@@ -59,7 +62,7 @@ def performance_summary(
     slippage = sum(
         (Decimal(str(row["slippage"])) for row in fills), Decimal("0")
     )
-    return {
+    result: Dict[str, Any] = {
         "initial_asset": str(initial_asset),
         "final_asset": str(final_asset),
         "total_return": str(total_return),
@@ -73,4 +76,27 @@ def performance_summary(
         "commission": str(commission),
         "tax": str(tax),
         "slippage": str(slippage),
+        "benchmark_total_return": "",
+        "benchmark_annualized_return": "",
+        "excess_total_return": "",
+        "relative_total_return": "",
     }
+    if benchmark_nav:
+        benchmark_final = Decimal(str(benchmark_nav[-1]["benchmark_nav"]))
+        benchmark_return = benchmark_final / initial_asset - Decimal("1")
+        benchmark_annualized = (
+            float(benchmark_final / initial_asset) ** (252.0 / sessions) - 1.0
+        )
+        result.update(
+            {
+                "benchmark_total_return": str(benchmark_return),
+                "benchmark_annualized_return": str(benchmark_annualized),
+                "excess_total_return": str(total_return - benchmark_return),
+                "relative_total_return": str(
+                    (Decimal("1") + total_return)
+                    / (Decimal("1") + benchmark_return)
+                    - Decimal("1")
+                ),
+            }
+        )
+    return result

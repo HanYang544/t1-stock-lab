@@ -50,7 +50,10 @@ class EventDrivenBacktester:
         timezone_name: str = "Asia/Shanghai",
         corporate_actions: Optional[CorporateActionHandler] = None,
         probe_same_day_sell: bool = False,
+        holding_sessions: int = 1,
     ) -> None:
+        if holding_sessions <= 0:
+            raise ValueError("holding_sessions must be positive")
         self.calendar = calendar
         self.securities = securities
         self.portfolio_builder = portfolio_builder
@@ -59,6 +62,7 @@ class EventDrivenBacktester:
         self.timezone = ZoneInfo(timezone_name)
         self.corporate_actions = corporate_actions or NoCorporateActions()
         self.probe_same_day_sell = probe_same_day_sell
+        self.holding_sessions = holding_sessions
         self._order_ids = count(1)
         self.orders: List[Order] = []
         self.fills: List[Fill] = []
@@ -66,8 +70,14 @@ class EventDrivenBacktester:
         self.rejections: List[Dict[str, Any]] = []
         self.daily_positions: List[Dict[str, Any]] = []
         self.daily_nav: List[Dict[str, Any]] = []
-        self.lot_schedule: Dict[str, str] = {}
+        self.lot_schedule: Dict[str, date] = {}
         self._probed = False
+
+    def _scheduled_exit(self, buy_date: date) -> date:
+        scheduled = buy_date
+        for _ in range(self.holding_sessions):
+            scheduled = self.calendar.next_session(scheduled)
+        return scheduled
 
     def _at(self, trade_date: date, hour: int, minute: int = 0) -> datetime:
         return datetime.combine(trade_date, time(hour, minute), tzinfo=self.timezone)
@@ -150,9 +160,9 @@ class EventDrivenBacktester:
         )
         self._record_result(order, result, attempt_date)
         if result.fill is not None and result.fill.side is Side.BUY:
-            scheduled = self.calendar.next_session(attempt_date)
+            scheduled = self._scheduled_exit(attempt_date)
             lot_id = "lot-{}".format(result.fill.fill_id)
-            self.lot_schedule[lot_id] = scheduled.isoformat()
+            self.lot_schedule[lot_id] = scheduled
         return result
 
     def _process_pending_sells(
@@ -179,13 +189,15 @@ class EventDrivenBacktester:
         due_by_sid: Dict[str, int] = {}
         scheduled_by_sid: Dict[str, date] = {}
         for lot in self.account.positions:
+            scheduled_exit = self.lot_schedule.get(lot.lot_id, lot.sellable_from)
             if (
                 lot.remaining_quantity > 0
+                and scheduled_exit <= trade_date
                 and lot.sellable_from <= trade_date
             ):
                 due_by_sid[lot.sid] = due_by_sid.get(lot.sid, 0) + lot.remaining_quantity
                 scheduled_by_sid[lot.sid] = min(
-                    scheduled_by_sid.get(lot.sid, lot.sellable_from), lot.sellable_from
+                    scheduled_by_sid.get(lot.sid, scheduled_exit), scheduled_exit
                 )
         for sid, due_quantity in sorted(due_by_sid.items()):
             quantity = due_quantity - pending_by_sid.get(sid, 0)
@@ -370,7 +382,11 @@ class EventDrivenBacktester:
                 "sid": lot.sid,
                 "buy_date": lot.buy_date.isoformat(),
                 "sellable_from": lot.sellable_from.isoformat(),
-                "scheduled_exit_date": self.lot_schedule.get(lot.lot_id, ""),
+                "scheduled_exit_date": (
+                    self.lot_schedule[lot.lot_id].isoformat()
+                    if lot.lot_id in self.lot_schedule
+                    else ""
+                ),
                 "actual_exit_date": self.execution.ledger.actual_exit_dates.get(
                     lot.lot_id, ""
                 ),
