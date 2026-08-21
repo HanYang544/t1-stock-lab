@@ -1,6 +1,6 @@
 # 当前状态
 
-更新日期：2026-08-20
+更新日期：2026-08-21
 
 ## 已完成
 
@@ -104,3 +104,79 @@
 - 历史涨跌停仍不可得，D+1封板成交偏差仍是实盘误差的主要来源；
 - 每次最多新增6只严格应用于初始建仓，因此策略从6只逐步建立目标组合；强制退出较多时会持有显著现金；
 - 常规换手上限可能让待退出旧仓短期与新仓并存，实际持仓数可暂时超过40；最终组合并非任何时点都机械保持40只。
+
+## 0.6.0 WonderTrader 可选后端更新
+
+已完成：
+
+- 新增 `t1lab wondertrader-replay`，将已有不可变 `signals.csv` 交给 WonderTrader `ET_SEL` 原生引擎回放；原生 T1Lab 引擎和既有 CLI 保持不变；
+- 新增冻结信号边界，校验 timezone-aware `decision_time`、D/D+1 交易日关系、排名唯一性和沪深证券代码映射，明确拒绝本阶段未适配的北交所代码；
+- 生成隔离的 WonderTrader commodity、contract、holiday、session、fee 与 CSV storage 工作区；股票 `trademode=2`，费用采用配置中的比例佣金和卖出税；
+- SEL 策略只用 D 日冻结排名、D 日收盘价和开盘前资金计算 Top-K 等权目标，不读取 D+1 bar 重新评分；
+- 日频数据映射为每交易日唯一 09:35 合成 m5 事件，并在原生成交输出上硬校验同证券同日开平仓；
+- 新增规范化 targets、trades、nav、performance、回调诊断、原生 CSV 副本和带源 signals 哈希的 manifest；
+- 新增 5 项桥接单元测试和 1 项原生连续时间线集成测试，覆盖 D+1 两笔开仓、D+2 一笔平仓及零同日退出。
+
+本轮实际验证：
+
+- `PYTHONPYCACHEPREFIX=/tmp/t1lab-pycache-wt PYTHONPATH=src python3 -m compileall -q src`：通过；
+- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m unittest tests.unit.test_wondertrader_bridge -v`：5 项通过；
+- `T1LAB_QLIB_PROVIDER=/home/yanghan/t1-stock-lab/data/qlib_cn_public PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:/home/yanghan/AlphaCFG/.venv/lib/python3.9/site-packages .venv/bin/python -m unittest discover -s tests -v`：44 项全部通过，0 跳过；
+- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m t1lab demo --config configs/demo.yaml --output outputs/demo`：通过，最终资产 `112841.0600`；
+- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:/home/yanghan/AlphaCFG/.venv/lib/python3.9/site-packages .venv/bin/python -m t1lab wondertrader-replay --config configs/qlib_csi500.yaml --signals tests/fixtures/wondertrader_smoke_signals.csv --provider-uri data/qlib_cn_public --output outputs/wondertrader-final-smoke`：通过；D+1 两笔开仓、D+2 一笔平仓，3 笔原生成交，最终资产 `1001769.07`，同日退出 0；
+- `PYTHONPATH=src python3 -m pytest -q`：首次失败，系统 Python 缺少 pytest（`No module named pytest`）；随后 `.venv/bin/python -m pip install -e '.[dev]'` 在项目虚拟环境安装成功；
+- `T1LAB_QLIB_PROVIDER=/home/yanghan/t1-stock-lab/data/qlib_cn_public PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:/home/yanghan/AlphaCFG/.venv/lib/python3.9/site-packages .venv/bin/python -m pytest -q`：最终 44 项全部通过；
+- `.venv/bin/ruff check --select E,F,I src/t1lab/wondertrader src/t1lab/__main__.py tests/unit/test_wondertrader_bridge.py tests/integration/test_wondertrader_replay.py`：本轮文件核心错误、未使用导入和导入排序检查通过；
+- `.venv/bin/ruff check . --statistics`：失败，报告 551 项全仓既有风格/现代化规则债务，本轮未大规模重写无关文件；
+- `.venv/bin/mypy src --no-pretty`：失败，剩余 25 项均位于既有 `universe.py/features.py/qlib_adapter.py/strategies/pv5.py/qlib_runner.py`，WonderTrader 新模块不在错误清单中。
+
+WonderTrader 后端已知限制：
+
+- 当前是可选执行回放后端，不是对原有逐笔账户引擎的删除式替换；后者仍负责批次级对账、pending、停牌和部分成交等完整审计场景；
+- 输入是 Qlib 日线，09:35 m5 是合成执行事件，不包含盘口、真实分钟路径、排队、涨跌停封单或逐笔成交量；
+- 通用 SEL 桥只复现冻结排名的 Top-K 等权目标，不复现 PV5 特有的持有缓冲、相关性和换手规划；
+- WonderTrader 原生费用表能映射比例费率，但不能表达当前配置中的最低佣金；
+- `wondertrader_nav.csv` 来自原生 funds，不提供 T1Lab `PositionLot` 级账户恒等式对账；
+- 第一阶段仅映射沪深 A 股代码，未启用北交所；
+- `wtpy==0.9.9.3` 的原生回测引擎适合每个 CLI 进程执行一次回放；测试和批量任务应使用独立进程隔离生命周期。
+
+## 0.7.0 WonderTrader 期货 CTA 更新
+
+已完成：
+
+- 新增 `t1lab cta-demo` 和 `configs/cta_if_demo.yaml`，通过 WonderTrader 原生 `ET_CTA` 运行 `CFFEX.IF.HOT` 双移动平均策略；
+- 新增确定性合成 m5 数据，单日内包含上涨和下跌趋势段，确保能够审计多头、空头和 T+0；
+- 期货品种配置包含每点300元、0.2点最小变动，IF2401/IF2402 分月合约包含12%多空保证金率；
+- 策略按动态权益、合约乘数、价格、保证金率和50%最高保证金占用计算可开手数；
+- `hots.json` 在2024-01-12将连续合约从 IF2401 切换到 IF2402，策略通过 `stra_get_rawcode` 记录观察到的映射变化；
+- 新增 signals、trades、margin、rolls、NAV、performance、合成 bars、原生副本和 manifest；
+- 集成测试在子进程执行 CTA，避免 `wtpy==0.9.9.3` 同一进程重复释放原生引擎的生命周期问题。
+
+确定性结果：
+
+- 2024-01-08至2024-01-17，共96根合成 m5 bar；
+- 12笔原生成交，包含3次开多、3次开空、2次当日平仓和1次 IF2401→IF2402 主力映射变化；
+- 最大所需保证金 `130320.000`，最大资金占用率约 `12.6755%`，低于配置上限50%；
+- 初始资产 `1000000.00`，最终资产 `1094606.10`，总收益 `9.46061%`，累计费用 `973.90`；该收益来自人为构造的趋势段，不是策略业绩证据。
+
+本轮实际验证：
+
+- `PYTHONPYCACHEPREFIX=/tmp/t1lab-cta-final-pycache PYTHONPATH=src python3 -m compileall -q src tests`：通过；
+- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m unittest tests.unit.test_wondertrader_cta -v`：3项通过；
+- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m unittest tests.integration.test_wondertrader_cta_demo -v`：1项原生 CTA 集成测试通过；
+- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m t1lab cta-demo --config configs/cta_if_demo.yaml --output outputs/cta-if-demo-final`：通过，结果如上；
+- `T1LAB_QLIB_PROVIDER=/home/yanghan/t1-stock-lab/data/qlib_cn_public PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:/home/yanghan/AlphaCFG/.venv/lib/python3.9/site-packages .venv/bin/python -m pytest -q`：48项全部通过；
+- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m t1lab demo --config configs/demo.yaml --output outputs/demo`：原有 A 股 T+1 演示通过，最终资产仍为 `112841.0600`；
+- `.venv/bin/ruff check --select E,F,I ...`：本轮 WonderTrader/CTA 文件核心检查通过；
+- `.venv/bin/ruff check . --statistics`：失败，仍有556项全仓风格/现代化规则债务；
+- `.venv/bin/mypy src --no-pretty`：失败，剩余25项均在既有模块，CTA 新模块不在错误清单中。
+
+CTA 已知限制：
+
+- 没有发现可直接确认口径的本地期货数据，本轮明确使用合成 IF m5 行情；
+- 原生资金与成交记录使用连续代码 `CFFEX.IF.HOT`，分月切换有映射审计，但尚未拆成显式平旧开新成交，也未收取换月双边费用和滑点；
+- 保证金率和费用是演示配置，不代表2024年或任意历史日期的交易所/期货公司真实标准；
+- 没有涨跌停、夜盘、集合竞价、成交量容量、追加保证金、强平、结算价盯市和交割处理；
+- 尚未实现基于成交量/持仓量且满足 PIT 的主力合约选择，当前换月日期由配置显式注入。
+
+下一阶段最小任务：接入一个有明确许可和字段口径的真实期货分钟数据源，先支持单一品种的分月合约、交易日历、结算价、历史保证金/费率和显式换月，再扩展多品种组合。

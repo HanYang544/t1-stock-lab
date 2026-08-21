@@ -94,3 +94,31 @@
 ### 策略比较产物
 
 `performance_comparison.csv` 逐策略并列主要绩效字段；`daily_comparison.csv` 对齐两个回测的每日资产、累计收益和累计收益差；`cumulative_returns_comparison.svg` 绘制两策略同区间累计收益。比较层只读取已完成产物，不参与回测。
+
+## WonderTrader 回放产物
+
+WonderTrader 后端接受 T1Lab 的既有 `signals.csv`，至少读取 `signal_date, decision_time, order_date, sid, raw_score, normalized_score, rank`。输入文件原样复制到输出目录，SHA-256 写入 manifest；回放不得改写排名。
+
+- `wondertrader_targets.csv`：`signal_date, scheduled_order_date, sid, old_quantity, target_quantity, signal_rank, decision_close`，表示 SEL 桥提交的目标仓位。
+- `wondertrader_trades.csv`：`code, time, direction, action, price, quantity, tag, fee`，由原生 `trades.csv` 规范化；`action` 为 `OPEN/CLOSE`。
+- `wondertrader_nav.csv`：`position_date, dynamic_pnl, total_asset, fee, close_profit, position_profit`；`total_asset=initial_cash+dynamic_pnl`。
+- `wondertrader_performance.csv`：`initial_asset, final_asset, total_return, max_drawdown, trade_count, total_fee`。
+- `wondertrader_calculations.csv`：`calculation_date`，记录实际消费冻结排名的日期。
+- `wondertrader_calculation_diagnostics.csv`：`calculation_date, ranking_count, dynamic_pnl, equity, desired_count, current_count`。
+- `wondertrader_callback_trace.csv`：`calculation_date, calculation_time, has_rankings, cached`，限制数量的回调诊断。
+- `wondertrader_native_*.csv`：原生 `funds/positions/signals/trades/closes` 的只读副本，字段由所安装的 WonderTrader 版本定义。
+
+该后端的 `run_manifest.json` 另含 `backtest_backend, wondertrader_version, source_signals_path, source_signals_hash, signal_contract, native_event_start_date, native_data_sentinel_date, t1_contract, strict_t1_same_day_exit_count, execution_event_model, account_reconciliation, fee_model_note`。
+
+## WonderTrader 期货 CTA 产物
+
+- `cta_synthetic_bars.csv`：`date, time, open, high, low, close, volume`。当前为确定性合成 m5 bar，不是市场数据。
+- `cta_signals.csv`：`decision_date, decision_time, continuous_code, raw_contract, close, fast_average, slow_average, signal, current_position, target_position, action, forced_flatten`。只使用已闭合 bar。
+- `cta_trades.csv`：`code, time, direction, action, price, quantity, tag, fee`。规范化的 WonderTrader 原生成交，方向为 `LONG/SHORT`，动作为 `OPEN/CLOSE`。
+- `cta_margin.csv`：`decision_date, decision_time, raw_contract, equity, target_position, margin_ratio, margin_per_contract, required_margin, margin_utilization, capacity_contracts`。`required_margin=abs(target_position)*close*contract_multiplier*margin_ratio`。
+- `cta_rolls.csv`：`roll_date, calculation_time, continuous_code, from_contract, to_contract`。第一行为初始映射，后续行为观察到的主力变化。
+- `cta_nav.csv`：`position_date, dynamic_pnl, total_asset, fee, close_profit, position_profit`。
+- `cta_performance.csv`：`initial_asset, final_asset, total_return, max_drawdown, trade_count, long_open_count, short_open_count, same_day_close_count, roll_count, total_fee, maximum_required_margin, maximum_margin_utilization`。
+- `cta_native_*.csv`：原生 funds/positions/signals/trades/closes 副本。当前原生记录使用 `CFFEX.IF.HOT` 连续代码，分月映射以 `cta_rolls.csv` 为准。
+
+CTA manifest 明确记录 `data_source=deterministic synthetic m5 bars; not real market data`，以及乘数、保证金率、主力合约、换月日期、多空和 T+0 审计结果。

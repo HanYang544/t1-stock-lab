@@ -1,0 +1,4 @@
+feature_date,decision_time,signal_date,order_date,sid,raw_score,normalized_score,rank,model_name,model_version,feature_set_version
+2019-09-10,2019-09-10T15:30:00+08:00,2019-09-10,2019-09-11,SH600000,1,1,1,smoke,smoke-v1,smoke-v1
+2019-09-10,2019-09-10T15:30:00+08:00,2019-09-10,2019-09-11,SZ000001,0.5,0.5,2,smoke,smoke-v1,smoke-v1
+2019-09-11,2019-09-11T15:30:00+08:00,2019-09-11,2019-09-12,SH600000,1,1,1,smoke,smoke-v1,smoke-v1

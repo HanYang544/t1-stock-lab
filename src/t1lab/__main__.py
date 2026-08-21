@@ -5,10 +5,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Optional, Sequence
 
-from .demo import run_demo
 from .comparison import compare_backtests
+from .demo import run_demo
 from .qlib_runner import run_qlib_backtest
 from .strategies import build_builtin_registry
+from .wondertrader import run_cta_demo, run_wondertrader_replay
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,6 +30,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--strategy",
         help="override the registered strategy type selected by the config",
     )
+    wondertrader = subparsers.add_parser(
+        "wondertrader-replay",
+        help="replay frozen T1Lab rankings with WonderTrader's native SEL engine",
+    )
+    wondertrader.add_argument("--config", type=Path, required=True)
+    wondertrader.add_argument("--signals", type=Path, required=True)
+    wondertrader.add_argument("--output", type=Path, required=True)
+    wondertrader.add_argument(
+        "--provider-uri", type=Path, help="override provider_uri from config"
+    )
+    cta_demo = subparsers.add_parser(
+        "cta-demo",
+        help="run a synthetic long/short futures CTA with WonderTrader ET_CTA",
+    )
+    cta_demo.add_argument("--config", type=Path, required=True)
+    cta_demo.add_argument("--output", type=Path, required=True)
     subparsers.add_parser("strategies", help="list registered strategy choices")
     compare = subparsers.add_parser(
         "compare", help="compare two completed backtest artifact directories"
@@ -75,6 +92,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     aliases,
                 )
             )
+        return 0
+    if args.command == "wondertrader-replay":
+        wt_result, wt_manifest = run_wondertrader_replay(
+            args.config,
+            args.signals,
+            args.output,
+            args.provider_uri,
+        )
+        print("run_id={}".format(wt_manifest["run_id"]))
+        print("output={}".format(args.output.resolve()))
+        print("final_total_asset={}".format(wt_result.final_total_asset))
+        print("native_trade_count={}".format(wt_result.trade_count))
+        return 0
+    if args.command == "cta-demo":
+        cta_result, cta_manifest = run_cta_demo(args.config, args.output)
+        print("run_id={}".format(cta_manifest["run_id"]))
+        print("output={}".format(args.output.resolve()))
+        print("final_total_asset={}".format(cta_result.final_total_asset))
+        print("native_trade_count={}".format(cta_result.trade_count))
+        print("same_day_close_count={}".format(cta_result.same_day_close_count))
+        print("roll_count={}".format(cta_result.roll_count))
         return 0
     if args.command == "compare":
         performance, daily = compare_backtests(

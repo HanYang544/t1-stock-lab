@@ -39,3 +39,15 @@ record.available_at <= decision_time
 ## T+1 批次不变量
 
 买入总是新建批次。某日可卖数量是所有 `sellable_from <= trade_date` 批次剩余数量之和；锁定数量来自其余批次。因此同一股票的旧批次可以卖、新批次仍锁定，账户不能只保存一个聚合数量。
+
+## WonderTrader 回放时间线
+
+WonderTrader 桥不在 D+1 生成信号，而是先读取已固化的 T1Lab `signals.csv`。它逐批检查 `order_date == next_session(signal_date)`；SEL 策略在 D+1 根据 D 日 `decision_close` 和冻结排名提交目标仓位。D+1 原生数据只触发目标执行，不能进入评分或排名。
+
+当前日频适配使用每个交易日唯一的 09:35 合成 m5 事件。目标在 D+1 回调中提交后由该事件成交，当日没有第二个成交事件，因此不能用日线数据伪造同日退出；股票品种同时配置 `trademode=2`。运行完成后还会审计原生 `OPEN/CLOSE`，任何同证券同日开平仓都会使回放失败。最后一个 order date 后额外提供一个交易日的数据哨兵，只用于让原生引擎完成生命周期，不生成新排名。
+
+## 期货 CTA 的 T+0 语义
+
+期货 CTA 不使用 A 股的 D/D+1 排名和 `sellable_from`。每个 m5 bar 完全闭合后，双移动平均才在 `decision_date/decision_time` 计算目标；WonderTrader 在后续事件成交。目标手数可为正（多头）、负（空头）或零，同一交易日允许平仓和反向，因此 `cta_trades.csv` 可以合法出现当日 `OPEN` 后的 `CLOSE`。
+
+`CFFEX.IF.HOT` 在 `hots.json` 指定的交易日切换分月映射，策略通过 `stra_get_rawcode` 记录观察到的 IF2401→IF2402。当前原生产物把仓位和成交记在连续代码上，没有把换月拆成显式平旧开新成交；真实换月滑点与双边费用仍属于后续数据/执行阶段。
