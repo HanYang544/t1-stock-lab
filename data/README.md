@@ -1,5 +1,11 @@
 # 公开中国日频数据
 
+## BaoStock 本地日线缓存
+
+新增 `data/baostock/daily.sqlite3`，由 `baostock-sync` 下载并管理，已加入 Git 忽略。首次历史下载、每日增量、旧版本读取与质量核验见 [BaoStock 使用说明](../docs/BAOSTOCK_DAILY.md)。以下保留已有 Qlib 数据说明；两套数据源独立，历史 Qlib 下载记录不代表当前本机存在对应 provider。
+
+## Qlib 历史数据说明
+
 本目录保存用于研究验证的公开 Qlib 格式中国日频数据。`t1lab` 已提供保守的 PIT/执行适配器，但它仍不是生产交易数据源。
 
 ## 来源与版本

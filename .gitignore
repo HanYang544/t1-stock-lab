@@ -8,6 +8,7 @@ __pycache__/
 !/outputs/.gitkeep
 /data/downloads/
 /data/qlib_cn_public/
+/data/baostock/
 *.egg-info/
 /build/
 /dist/

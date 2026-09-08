@@ -12,6 +12,8 @@
 
 `qlib_adapter.py` 是可选真实数据适配层：读取历史成分和日频字段，使用版本化策略赋予 `available_at`，将复权价还原为执行原始价，并把缺失价格、无效 factor、零成交量转换为明确不可交易状态。它不把未知涨跌停状态伪装成已知字段。
 
+`daily_data.py` 定义不依赖执行约束的 `DailyPriceRecord`；`baostock_adapter.py` 封装可选 SDK、进程隔离、超时和重试；`daily_sync.py` 负责历史/增量采集、覆盖和单位校验；`daily_store.py` 以事务发布不可变 SQLite 快照，并按截止时间提供离线研究读取。旧快照和原始响应保持可追溯。详情见 [BaoStock 数据说明](BAOSTOCK_DAILY.md)。这条路径目前不生成成交快照，也不接管 Qlib 回测。
+
 ### 股票池层
 
 `universe.py` 区分 `ResearchUniverse`、`SignalUniverse`、`TradableUniverse`。前两者以 feature/decision 时间构造；后者只服务订单执行。D+1 可交易性不能进入 D 日选股。
@@ -39,6 +41,8 @@
 ### 账户层
 
 `AccountState` 用 `Decimal` 记录现金/费用，以整数记录股数；`PositionLot` 保存买入日和按交易所日历计算的 `sellable_from`。`AccountLedger` FIFO 消耗可卖批次。账户不构建排名或目标组合。
+
+新增 `OrderManager` 作为新执行路径的串行账户所有者：从明确的订单、历史规则和成交输入进行预占与状态迁移，使用候选状态和事件日志提交；账户和订单对外为读取副本。`journal_audit.py` 不调用原账本、订单管理器或其费用函数，从业务输入独立重建现金/冻结/批次并逐事件检查。新接口已经由 `orders-demo` 验收，主日频回测循环尚待迁移，详见 [ORDER_ACCOUNT.md](ORDER_ACCOUNT.md)。
 
 ### 回测层
 

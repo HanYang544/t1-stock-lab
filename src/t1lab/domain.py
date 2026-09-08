@@ -130,6 +130,7 @@ class Fill:
     commission: Decimal
     tax: Decimal
     slippage: Decimal
+    transfer_fee: Decimal = Decimal("0")
 
 
 @dataclass
@@ -165,6 +166,9 @@ class AccountState:
     pending_orders: Dict[str, Order] = field(default_factory=dict)
     market_value: Decimal = Decimal("0")
     total_asset: Decimal = Decimal("0")
+    applied_fills: Dict[str, Tuple[Fill, Optional[date], Optional[Tuple[Tuple[str, int], ...]]]] = field(
+        default_factory=dict, repr=False
+    )
 
     def total_quantity(self, sid: str) -> int:
         return sum(lot.remaining_quantity for lot in self.positions if lot.sid == sid)

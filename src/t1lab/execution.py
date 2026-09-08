@@ -88,6 +88,12 @@ class ExecutionSimulator:
         account: AccountState,
         fill_time: datetime,
     ) -> ExecutionResult:
+        if order.status in {
+            OrderStatus.FILLED, OrderStatus.REJECTED, OrderStatus.CANCELLED, OrderStatus.EXPIRED,
+        }:
+            return ExecutionResult(None, "ORDER_TERMINAL")
+        if order.sid != snapshot.sid or order.sid != security.sid:
+            raise ValueError("order, snapshot and security identifiers differ")
         if snapshot.trade_date != fill_time.date():
             raise ValueError("execution snapshot date and fill_time date differ")
         order.status = OrderStatus.SUBMITTED

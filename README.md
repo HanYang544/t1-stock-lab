@@ -4,7 +4,7 @@
 
 ## 当前范围
 
-已经实现：timezone-aware 时间、PIT 可用性守卫、交易日历、因果日频示例特征、研究/信号/可交易股票池边界、不可变信号、Top-K 等权与按冻结排名递补、订单/成交、可配置费用和滑点、持仓批次、严格 T+1 账户、pending 卖单、事件循环、CSV 产物、manifest、合成演示、Qlib 历史中证 500 适配器、因果动量基线和自动化测试。
+已经实现：timezone-aware 时间、PIT 可用性守卫、交易日历、因果日频示例特征、研究/信号/可交易股票池边界、不可变信号、Top-K 等权与按冻结排名递补、订单/成交、可配置费用和滑点、持仓批次、严格 T+1 账户、pending 卖单、事件循环、CSV 产物、manifest、合成演示、Qlib 历史中证 500 适配器、因果动量基线、BaoStock 免费日线历史/增量采集、SQLite 版本缓存、质量核验与离线读取，以及自动化测试。
 
 没有实现：可信的历史涨跌停/停牌原因、原始成分公告时点、财务 PIT 数据、公司行为现金流、生产数据库、机器学习模型、优化器、5 分钟成交、真实券商、实时或分布式系统。公开数据回测结果不构成投资建议。
 
@@ -16,6 +16,16 @@
 - 卖出受限时订单进入 pending，持仓与现金保持真实状态，后续交易日继续尝试。
 
 完整定义见 [时间语义](docs/TIME_SEMANTICS.md) 和 [ADR 0001](docs/adr/0001-strict-t1-time-model.md)。
+
+## 订单与账户核心验收
+
+新增独立订单管理器，支持现金/可售批次预占、部分成交累计费用、撤单/失效、跨日退出意图、原子幂等账务、日志恢复和独立账户重建：
+
+```bash
+PYTHONPATH=src python3 -m t1lab orders-demo --output outputs/orders-demo
+```
+
+演示输出 6 个订单、4 个成交、15 个事件的流水和逐事件对账报告。它使用合成成交输入验收账户过程；旧日频回测尚未迁移到新订单层，分钟撮合也未实现。接口和重放方法见 [订单与账户说明](docs/ORDER_ACCOUNT.md)，距离总体目标的缺口见 [实施进度与剩余验收](docs/20260908_实施进度与剩余验收.md)。
 
 ## 目录
 
@@ -36,7 +46,7 @@ t1-stock-lab/
 项目兼容 Python 3.9+，核心运行无第三方依赖。
 
 ```bash
-cd /home/yanghan/t1-stock-lab
+cd /home/haodong/Projects/t1-stock-lab
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
@@ -55,6 +65,20 @@ python -m pip install -e '.[qlib]'
 ```
 
 `data` 与 `model` 可选组用于后续 Parquet/DuckDB 和模型阶段。
+
+## BaoStock 免费日线
+
+安装可选依赖后，一条命令完成初次下载或每日增量更新：
+
+```bash
+.venv/bin/python -m pip install -e '.[baostock]'
+PYTHONPATH=src .venv/bin/python -m t1lab baostock-sync \
+  --config configs/baostock_daily.json --store data/baostock/daily.sqlite3
+```
+
+示例配置读取 20 只 A 股，自 2026-07-20 起的未复权日线、交易日历和基础信息。每次更新回查末尾 5 个交易日，整批质量通过后才发布新快照。`daily-inspect` 核验本地数据，`daily-export` 按截止时间导出 CSV；联网只在 `baostock-sync` 发生。
+
+完整命令、每日更新时点、快照/PIT 合同与后续回测边界见 [BaoStock 数据说明](docs/BAOSTOCK_DAILY.md)。日线读取已落地，分钟撮合、公司行为和外部模拟盘一致性仍待实现。
 
 ## 测试
 

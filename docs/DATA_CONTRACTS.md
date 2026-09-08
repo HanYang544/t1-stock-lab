@@ -1,5 +1,13 @@
 # 数据契约
 
+## 新订单与账户合同
+
+`OrderRequest`、`SessionOrderRules`、`OrderFeePolicy`、`ManagedOrder`、`ExitIntent` 及事件日志、独立现金/持仓流水见 [ORDER_ACCOUNT.md](ORDER_ACCOUNT.md)。新路径采用 `LIMIT / DAY`、明确生效/失效时间和逐日规则输入，尚未替换下文的旧日频订单 CSV。领域 `Fill` 新增默认零的 `transfer_fee`，在新订单成交表独立列出。
+
+## BaoStock 日频读取合同
+
+新增独立 `DailyPriceRecord`，包括未复权 OHLC/preclose、股数、成交额、当日停牌/ST、事件/假定可用/真实采集时间及源版本。未知历史涨跌停价保持 `None`，不硬填入旧 `DailyBar`。完整字段、SQLite 快照、覆盖校验和 `observed` / `historical_assumption` 两种读取语义见 [BAOSTOCK_DAILY.md](BAOSTOCK_DAILY.md)。
+
 ## 领域对象
 
 - `Security`：`sid, ticker, exchange, board, list_date, delist_date, lot_size`。成员资格必须考虑上市与退市日期。
